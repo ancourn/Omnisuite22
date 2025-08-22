@@ -1,0 +1,42 @@
+apiVersion: v2
+name: omnisuite
+description: A Helm chart for deploying OmniSuite v5.2 - Comprehensive insights and analytics platform
+type: application
+version: 5.2.0
+appVersion: "5.2.0"
+home: https://github.com/omnisuite/omnisuite
+sources:
+  - https://github.com/omnisuite/omnisuite
+keywords:
+  - analytics
+  - insights
+  - well-being
+  - monitoring
+  - burnout-detection
+maintainers:
+  - name: OmniSuite Team
+    email: devops@omnisuite.com
+annotations:
+  argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  argocd.argoproj.io/compare-options: IgnoreExtraneous
+  artifacthub.io/changes: |
+    - kind: added
+      description: "Initial release of OmniSuite v5.2 with burnout detection and wellness monitoring"
+  artifacthub.io/license: MIT
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://docs.omnisuite.com
+    - name: Source
+      url: https://github.com/omnisuite/omnisuite
+  artifacthub.io/maintainers: |
+    - name: OmniSuite Team
+      email: devops@omnisuite.com
+dependencies:
+  - name: postgresql
+    version: "~12.12.10"
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+  - name: nats
+    version: "~1.0.0"
+    repository: https://nats-io.github.io/k8s/helm/charts
+    condition: nats.enabled

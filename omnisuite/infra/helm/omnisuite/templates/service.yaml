@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "omnisuite.fullname" . }}
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: omnishell
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+    {{- if .Values.service.annotations }}
+    {{- toYaml .Values.service.annotations | nindent 4 }}
+    {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+    {{- if .Values.monitoring.metrics.enabled }}
+    - port: {{ .Values.monitoring.metrics.port }}
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+    {{- end }}
+  selector:
+    {{- include "omnisuite.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: omnishell
+
+---
+# Insights API service
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-insights
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: insights-engine
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.insights.api.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+    {{- if .Values.monitoring.metrics.enabled }}
+    - port: {{ .Values.monitoring.metrics.port }}
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+    {{- end }}
+  selector:
+    {{- include "omnisuite.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: insights-engine
+
+---
+# Headless service for stateful applications
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-headless
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: omnishell
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+spec:
+  clusterIP: None
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "omnisuite.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: omnishell
+
+---
+# Metrics service for monitoring
+{{- if .Values.monitoring.podMonitor.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-metrics
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "{{ .Values.monitoring.metrics.port }}"
+    prometheus.io/path: "{{ .Values.monitoring.metrics.path }}"
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ .Values.monitoring.metrics.port }}
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+  selector:
+    {{- include "omnisuite.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: omnishell
+{{- end }}

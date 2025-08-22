@@ -1,0 +1,86 @@
+{{- /* vim: set filetype=mustache: */}}
+{{/*
+OmniSuite deployment notes.
+
+This Helm chart deploys OmniSuite v5.2, a comprehensive insights and analytics platform
+for monitoring team well-being, burnout detection, and wellness management.
+
+*/}}
+
+OmniSuite deployed successfully! 🎉
+
+{{- if .Values.ingress.enabled }}
+Your application is accessible at:
+  http://{{ .Values.ingress.hosts[0].host }}
+
+{{- if .Values.ingress.tls }}
+TLS is enabled and configured for secure access.
+{{- end }}
+{{- else }}
+To access your application, you may need to port-forward:
+  kubectl port-forward svc/{{ include "omnisuite.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+{{- end }}
+
+{{- if .Values.insights.enabled }}
+Insights Engine is enabled and running. You can view team well-being data at:
+  /insights
+
+Key insights features:
+  - Activity tracking and monitoring
+  - Burnout risk scoring and alerts
+  - Wellness check-in management
+  - Team analytics dashboard
+{{- end }}
+
+{{- if .Values.consent.required }}
+Consent management is enabled. Users will see a consent banner on first login.
+{{- end }}
+
+{{- if .Values.postgresql.enabled }}
+PostgreSQL is deployed and configured with the following details:
+  Host: {{ include "omnisuite.postgresql.fullname" . }}
+  Database: {{ .Values.postgresql.global.postgresql.auth.database }}
+  Port: 5432
+  
+To connect to the database:
+  kubectl port-forward svc/{{ include "omnisuite.postgresql.fullname" . }} 5432:5432
+{{- end }}
+
+{{- if .Values.nats.enabled }}
+NATS messaging is deployed with JetStream enabled:
+  Host: {{ include "omnisuite.nats.fullname" . }}
+  Port: 4222
+  
+To connect to NATS:
+  kubectl port-forward svc/{{ include "omnisuite.nats.fullname" . }} 4222:4222
+{{- end }}
+
+{{- if .Values.monitoring.enabled }}
+Monitoring is enabled. Metrics are available at:
+  /metrics (port {{ .Values.monitoring.metrics.port }})
+{{- end }}
+
+{{- if .Values.argoCD.enabled }}
+This deployment is ArgoCD-compatible with the following features:
+  - Sync waves for ordered deployment
+  - Health checks for automated validation
+  - Resource pruning and cleanup
+  - Progressive delivery support
+{{- end }}
+
+To check the status of your deployment:
+  kubectl get pods -l app.kubernetes.io/name={{ include "omnisuite.name" . }}
+
+To view the logs:
+  kubectl logs -f deployment/{{ include "omnisuite.fullname" . }}
+
+To upgrade the release:
+  helm upgrade {{ .Release.Name }} {{ .Chart.Name }} --namespace {{ .Release.Namespace }}
+
+To rollback to a previous version:
+  helm rollback {{ .Release.Name }} [REVISION] --namespace {{ .Release.Namespace }}
+
+For more information, visit our documentation:
+  https://docs.omnisuite.com
+
+Thank you for using OmniSuite! 🚀

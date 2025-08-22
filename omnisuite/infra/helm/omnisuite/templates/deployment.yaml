@@ -1,0 +1,496 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-insights
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: insights-engine
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-wave: "{{ .Values.argoCD.syncWave }}"
+    {{- end }}
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "omnisuite.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: insights-engine
+  template:
+    metadata:
+      labels:
+        {{- include "omnisuite.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: insights-engine
+      annotations:
+        {{- if .Values.argoCD.enabled }}
+        argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+        argocd.argoproj.io/compare-options: IgnoreExtraneous
+        {{- end }}
+        {{- if .Values.podAnnotations }}
+        {{- toYaml .Values.podAnnotations | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "omnisuite.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      containers:
+        - name: insights-engine
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          image: "{{ .Values.insights.image.repository }}:{{ .Values.insights.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.insights.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.insights.api.port }}
+              protocol: TCP
+            {{- if .Values.monitoring.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.monitoring.metrics.port }}
+              protocol: TCP
+            {{- end }}
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "{{ .Values.insights.api.port }}"
+            - name: RETENTION_DAYS
+              value: "{{ .Values.insights.retention_days }}"
+            - name: CONSENT_REQUIRED
+              value: "{{ .Values.consent.required }}"
+            - name: TRACKER_BATCH_SIZE
+              value: "{{ .Values.insights.tracker.batchSize }}"
+            - name: TRACKER_BATCH_INTERVAL
+              value: "{{ .Values.insights.tracker.batchInterval }}"
+            - name: TRACKER_MAX_RECONNECT_ATTEMPTS
+              value: "{{ .Values.insights.tracker.maxReconnectAttempts }}"
+            - name: SCORER_SCHEDULE
+              value: "{{ .Values.insights.scorer.schedule }}"
+            - name: HIGH_RISK_THRESHOLD
+              value: "{{ .Values.insights.scorer.riskThresholds.high }}"
+            - name: MEDIUM_RISK_THRESHOLD
+              value: "{{ .Values.insights.scorer.riskThresholds.medium }}"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.fullname" . }}-secrets
+                  key: jwt-secret
+            - name: PGHOST
+              value: {{ include "omnisuite.postgresql.fullname" . }}
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: {{ .Values.postgresql.global.postgresql.auth.database }}
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.postgresql.fullname" . }}
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.postgresql.fullname" . }}
+                  key: password
+            - name: NATS_URL
+              value: "nats://{{ include "omnisuite.nats.fullname" . }}:4222"
+            - name: NATS_JETSTREAM_ENABLED
+              value: "{{ .Values.nats.jetstream.enabled }}"
+            {{- if .Values.openfga.enabled }}
+            - name: OPENFGA_HOST
+              value: "{{ .Values.openfga.host }}"
+            - name: OPENFGA_PORT
+              value: "{{ .Values.openfga.port }}"
+            - name: OPENFGA_SCHEME
+              value: "{{ .Values.openfga.scheme }}"
+            {{- end }}
+            {{- range .Values.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "omnisuite.fullname" . }}-config
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: /app/data
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+        {{- if .Values.monitoring.metrics.enabled }}
+        - name: metrics-exporter
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          image: prom/node-exporter:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.monitoring.metrics.port }}
+              protocol: TCP
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "50m"
+            limits:
+              memory: "64Mi"
+              cpu: "100m"
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "omnisuite.fullname" . }}-config
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "omnisuite.fullname" . }}-data
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+---
+# Main application deployment (omnishell)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "omnisuite.fullname" . }}
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: omnishell
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-wave: "{{ .Values.argoCD.syncWave }}"
+    {{- end }}
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "omnisuite.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: omnishell
+  template:
+    metadata:
+      labels:
+        {{- include "omnisuite.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: omnishell
+      annotations:
+        {{- if .Values.argoCD.enabled }}
+        argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+        argocd.argoproj.io/compare-options: IgnoreExtraneous
+        {{- end }}
+        {{- if .Values.podAnnotations }}
+        {{- toYaml .Values.podAnnotations | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "omnisuite.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      containers:
+        - name: omnishell
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: NEXT_PUBLIC_API_URL
+              value: "{{ .Values.env.NEXT_PUBLIC_API_URL }}"
+            - name: CONSENT_REQUIRED
+              value: "{{ .Values.consent.required }}"
+            - name: CONSENT_BANNER_TEXT
+              value: "{{ .Values.consent.banner.text }}"
+            - name: CONSENT_LOCAL_STORAGE_KEY
+              value: "{{ .Values.consent.banner.localStorageKey }}"
+            {{- range .Values.env }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "omnisuite.fullname" . }}-config
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "omnisuite.fullname" . }}-config
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+---
+# Activity tracker deployment
+{{- if .Values.insights.tracker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-tracker
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: activity-tracker
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-wave: "{{ .Values.argoCD.syncWave }}"
+    {{- end }}
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "omnisuite.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: activity-tracker
+  template:
+    metadata:
+      labels:
+        {{- include "omnisuite.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: activity-tracker
+      annotations:
+        {{- if .Values.argoCD.enabled }}
+        argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+        argocd.argoproj.io/compare-options: IgnoreExtraneous
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "omnisuite.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      containers:
+        - name: activity-tracker
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          image: "{{ .Values.insights.image.repository }}:{{ .Values.insights.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.insights.image.pullPolicy }}
+          command: ["node", "activity-tracker.js"]
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PGHOST
+              value: {{ include "omnisuite.postgresql.fullname" . }}
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: {{ .Values.postgresql.global.postgresql.auth.database }}
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.postgresql.fullname" . }}
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.postgresql.fullname" . }}
+                  key: password
+            - name: NATS_URL
+              value: "nats://{{ include "omnisuite.nats.fullname" . }}:4222"
+            - name: NATS_JETSTREAM_ENABLED
+              value: "{{ .Values.nats.jetstream.enabled }}"
+            - name: BATCH_SIZE
+              value: "{{ .Values.insights.tracker.batchSize }}"
+            - name: BATCH_INTERVAL
+              value: "{{ .Values.insights.tracker.batchInterval }}"
+            - name: MAX_RECONNECT_ATTEMPTS
+              value: "{{ .Values.insights.tracker.maxReconnectAttempts }}"
+          envFrom:
+            - configMapRef:
+                name: {{ include "omnisuite.fullname" . }}-config
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+
+---
+# Burnout scorer deployment
+{{- if .Values.insights.scorer.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-scorer
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: burnout-scorer
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-wave: "{{ .Values.argoCD.syncWave }}"
+    {{- end }}
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "omnisuite.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: burnout-scorer
+  template:
+    metadata:
+      labels:
+        {{- include "omnisuite.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: burnout-scorer
+      annotations:
+        {{- if .Values.argoCD.enabled }}
+        argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+        argocd.argoproj.io/compare-options: IgnoreExtraneous
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "omnisuite.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      containers:
+        - name: burnout-scorer
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          image: "{{ .Values.insights.image.repository }}:{{ .Values.insights.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.insights.image.pullPolicy }}
+          command: ["node", "burnout-scorer.js"]
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PGHOST
+              value: {{ include "omnisuite.postgresql.fullname" . }}
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: {{ .Values.postgresql.global.postgresql.auth.database }}
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.postgresql.fullname" . }}
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omnisuite.postgresql.fullname" . }}
+                  key: password
+            - name: NATS_URL
+              value: "nats://{{ include "omnisuite.nats.fullname" . }}:4222"
+            - name: SCHEDULE
+              value: "{{ .Values.insights.scorer.schedule }}"
+            - name: HIGH_RISK_THRESHOLD
+              value: "{{ .Values.insights.scorer.riskThresholds.high }}"
+            - name: MEDIUM_RISK_THRESHOLD
+              value: "{{ .Values.insights.scorer.riskThresholds.medium }}"
+          envFrom:
+            - configMapRef:
+                name: {{ include "omnisuite.fullname" . }}-config
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

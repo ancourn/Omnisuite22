@@ -1,0 +1,172 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-config
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+data:
+  # Application configuration
+  NODE_ENV: "production"
+  LOG_LEVEL: "{{ .Values.logging.level }}"
+  LOG_FORMAT: "{{ .Values.logging.format }}"
+  
+  # Insights configuration
+  INSIGHTS_ENABLED: "{{ .Values.insights.enabled }}"
+  RETENTION_DAYS: "{{ .Values.insights.retention_days }}"
+  
+  # Consent configuration
+  CONSENT_REQUIRED: "{{ .Values.consent.required }}"
+  CONSENT_BANNER_TEXT: "{{ .Values.consent.banner.text }}"
+  CONSENT_LOCAL_STORAGE_KEY: "{{ .Values.consent.banner.localStorageKey }}"
+  
+  # Activity tracker configuration
+  TRACKER_ENABLED: "{{ .Values.insights.tracker.enabled }}"
+  TRACKER_BATCH_SIZE: "{{ .Values.insights.tracker.batchSize }}"
+  TRACKER_BATCH_INTERVAL: "{{ .Values.insights.tracker.batchInterval }}"
+  TRACKER_MAX_RECONNECT_ATTEMPTS: "{{ .Values.insights.tracker.maxReconnectAttempts }}"
+  
+  # Burnout scorer configuration
+  SCORER_ENABLED: "{{ .Values.insights.scorer.enabled }}"
+  SCORER_SCHEDULE: "{{ .Values.insights.scorer.schedule }}"
+  HIGH_RISK_THRESHOLD: "{{ .Values.insights.scorer.riskThresholds.high }}"
+  MEDIUM_RISK_THRESHOLD: "{{ .Values.insights.scorer.riskThresholds.medium }}"
+  
+  # API configuration
+  API_ENABLED: "{{ .Values.insights.api.enabled }}"
+  API_PORT: "{{ .Values.insights.api.port }}"
+  RATE_LIMIT_ENABLED: "{{ .Values.insights.api.rateLimit.enabled }}"
+  RATE_LIMIT_WINDOW_MS: "{{ .Values.insights.api.rateLimit.windowMs }}"
+  RATE_LIMIT_MAX: "{{ .Values.insights.api.rateLimit.max }}"
+  
+  # Database configuration
+  PGHOST: {{ include "omnisuite.postgresql.fullname" . | quote }}
+  PGPORT: "5432"
+  PGDATABASE: {{ .Values.postgresql.global.postgresql.auth.database | quote }}
+  
+  # NATS configuration
+  NATS_URL: "nats://{{ include "omnisuite.nats.fullname" . }}:4222"
+  NATS_JETSTREAM_ENABLED: "{{ .Values.nats.jetstream.enabled }}"
+  
+  # OpenFGA configuration
+  {{- if .Values.openfga.enabled }}
+  OPENFGA_ENABLED: "true"
+  OPENFGA_HOST: "{{ .Values.openfga.host }}"
+  OPENFGA_PORT: "{{ .Values.openfga.port }}"
+  OPENFGA_SCHEME: "{{ .Values.openfga.scheme }}"
+  {{- else }}
+  OPENFGA_ENABLED: "false"
+  {{- end }}
+  
+  # Monitoring configuration
+  MONITORING_ENABLED: "{{ .Values.monitoring.enabled }}"
+  METRICS_ENABLED: "{{ .Values.monitoring.metrics.enabled }}"
+  METRICS_PORT: "{{ .Values.monitoring.metrics.port }}"
+  METRICS_PATH: "{{ .Values.monitoring.metrics.path }}"
+  
+  # Custom configuration file (if needed)
+  config.yaml: |
+    # OmniSuite Configuration
+    version: {{ .Chart.Version }}
+    
+    insights:
+      enabled: {{ .Values.insights.enabled }}
+      retention_days: {{ .Values.insights.retention_days }}
+      
+    consent:
+      required: {{ .Values.consent.required }}
+      banner:
+        enabled: {{ .Values.consent.banner.enabled }}
+        text: {{ .Values.consent.banner.text | quote }}
+        localStorageKey: {{ .Values.consent.banner.localStorageKey | quote }}
+    
+    database:
+      host: {{ include "omnisuite.postgresql.fullname" . }}
+      port: 5432
+      database: {{ .Values.postgresql.global.postgresql.auth.database }}
+      pool:
+        min: 2
+        max: 10
+    
+    messaging:
+      nats:
+        url: "nats://{{ include "omnisuite.nats.fullname" . }}:4222"
+        jetstream:
+          enabled: {{ .Values.nats.jetstream.enabled }}
+    
+    security:
+      jwt:
+        secretRef:
+          name: {{ include "omnisuite.fullname" . }}-secrets
+          key: jwt-secret
+    
+    monitoring:
+      enabled: {{ .Values.monitoring.enabled }}
+      metrics:
+        enabled: {{ .Values.monitoring.metrics.enabled }}
+        port: {{ .Values.monitoring.metrics.port }}
+        path: {{ .Values.monitoring.metrics.path }}
+    
+    logging:
+      level: {{ .Values.logging.level }}
+      format: {{ .Values.logging.format }}
+      destination: {{ .Values.logging.destination }}
+
+---
+# Additional configuration for insights engine
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "omnisuite.fullname" . }}-insights-config
+  labels:
+    {{- include "omnisuite.labels" . | nindent 4 }}
+    app.kubernetes.io/component: insights-engine
+  annotations:
+    {{- if .Values.argoCD.enabled }}
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    {{- end }}
+data:
+  insights-config.yaml: |
+    # Insights Engine Configuration
+    version: {{ .Chart.Version }}
+    
+    activity_tracker:
+      enabled: {{ .Values.insights.tracker.enabled }}
+      batch_size: {{ .Values.insights.tracker.batchSize }}
+      batch_interval: {{ .Values.insights.tracker.batchInterval }}
+      max_reconnect_attempts: {{ .Values.insights.tracker.maxReconnectAttempts }}
+      subjects:
+        user_activity: "user.activity"
+        alerts: "insights.alert.high-risk"
+    
+    burnout_scorer:
+      enabled: {{ .Values.insights.scorer.enabled }}
+      schedule: {{ .Values.insights.scorer.schedule | quote }}
+      risk_thresholds:
+        high: {{ .Values.insights.scorer.riskThresholds.high }}
+        medium: {{ .Values.insights.scorer.riskThresholds.medium }}
+      triggers:
+        high_hours: 50
+        after_hours_threshold: 10
+        consecutive_inactive_days: 3
+    
+    api:
+      enabled: {{ .Values.insights.api.enabled }}
+      port: {{ .Values.insights.api.port }}
+      rate_limit:
+        enabled: {{ .Values.insights.api.rateLimit.enabled }}
+        window_ms: {{ .Values.insights.api.rateLimit.windowMs }}
+        max: {{ .Values.insights.api.rateLimit.max }}
+      endpoints:
+        team_insights: "/insights/team"
+        wellness_check: "/insights/wellness"
+        health: "/health"
+    
+    permissions:
+      view_team_insights: "view_team_insights"
+      trigger_wellness_check: "trigger_wellness_check"

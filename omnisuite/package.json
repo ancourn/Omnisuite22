@@ -1,0 +1,34 @@
+{
+  "name": "omnisuite",
+  "version": "5.2.0",
+  "description": "OmniSuite v5.2 - Full-stack monorepo",
+  "private": true,
+  "workspaces": [
+    "core/insights/tracker",
+    "core/insights/scorer",
+    "core/insights/actions",
+    "core/insights/api",
+    "omnishell",
+    "services/mail",
+    "services/chat"
+  ],
+  "scripts": {
+    "build": "yarn workspaces run build",
+    "test": "yarn workspaces run test",
+    "lint": "yarn workspaces run lint",
+    "dev": "yarn workspaces run dev",
+    "clean": "yarn workspaces run clean"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "prettier": "^3.0.0",
+    "eslint": "^8.0.0"
+  },
+  "packageManager": "yarn@1.22.19",
+  "engines": {
+    "node": ">=18.0.0",
+    "yarn": ">=1.22.0"
+  },
+  "author": "OmniSuite Team",
+  "license": "MIT"
+}

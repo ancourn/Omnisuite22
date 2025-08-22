@@ -1,0 +1,289 @@
+# Default values for OmniSuite v5.2
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# Global configuration
+global:
+  imagePullSecrets: []
+  imageRegistry: ""
+  storageClass: ""
+
+# Replica count for main application
+replicaCount: 3
+
+# Image configuration
+image:
+  repository: omnisuite/omnishell
+  pullPolicy: IfNotPresent
+  tag: "5.2.0"
+
+# Insights engine configuration
+insights:
+  enabled: true
+  retention_days: 90
+  image:
+    repository: omnisuite/insights-engine
+    pullPolicy: IfNotPresent
+    tag: "5.2.0"
+  
+  # Activity tracker configuration
+  tracker:
+    enabled: true
+    batchSize: 100
+    batchInterval: "10s"
+    maxReconnectAttempts: 10
+  
+  # Burnout scorer configuration
+  scorer:
+    enabled: true
+    schedule: "0 9 * * *" # Daily at 9 AM
+    riskThresholds:
+      high: 50
+      medium: 30
+  
+  # API configuration
+  api:
+    enabled: true
+    port: 3000
+    rateLimit:
+      enabled: true
+      windowMs: 60000
+      max: 100
+
+# Consent management
+consent:
+  required: true
+  banner:
+    enabled: true
+    text: "We monitor login patterns to support well-being and security. You can opt out anytime."
+    localStorageKey: "consent_given"
+
+# PostgreSQL configuration
+postgresql:
+  enabled: true
+  global:
+    postgresql:
+      auth:
+        postgresPassword: "omnisuite_password"
+        database: "omnisuite"
+        username: "omnisuite"
+        password: "omnisuite_password"
+  primary:
+    persistence:
+      enabled: true
+      storageClass: "standard"
+      size: 20Gi
+    resources:
+      requests:
+        memory: "256Mi"
+        cpu: "250m"
+      limits:
+        memory: "512Mi"
+        cpu: "500m"
+
+# NATS configuration
+nats:
+  enabled: true
+  jetstream:
+    enabled: true
+    memStorage: true
+    fileStorage: true
+    storeDir: "/data/jetstream"
+  cluster:
+    enabled: false
+  auth:
+    enabled: false
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "256Mi"
+      cpu: "200m"
+
+# Service configuration
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 3000
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+
+# Ingress configuration
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: omnisuite.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: omnisuite-tls
+      hosts:
+        - omnisuite.example.com
+
+# Resource limits and requests
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi
+
+# Autoscaling configuration
+autoscaling:
+  enabled: false
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+# Pod disruption budget
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 2
+
+# Node selector and tolerations
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Security context
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# Container security context
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+  capabilities:
+    drop:
+      - ALL
+
+# Environment variables
+env:
+  - name: NODE_ENV
+    value: "production"
+  - name: NEXT_PUBLIC_API_URL
+    value: "https://omnisuite.example.com/api"
+  - name: JWT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: omnisuite-secrets
+        key: jwt-secret
+  - name: PGHOST
+    value: "omnisuite-postgresql"
+  - name: PGPORT
+    value: "5432"
+  - name: PGDATABASE
+    value: "omnisuite"
+  - name: PGUSER
+    valueFrom:
+      secretKeyRef:
+        name: omnisuite-postgresql
+        key: username
+  - name: PGPASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: omnisuite-postgresql
+        key: password
+  - name: NATS_URL
+    value: "nats://omnisuite-nats:4222"
+
+# Liveness and readiness probes
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 3000
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 3000
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# Configuration for OpenFGA integration
+openfga:
+  enabled: false
+  host: "openfga.openfga.svc.cluster.local"
+  port: 8081
+  scheme: "http"
+
+# Monitoring and logging
+monitoring:
+  enabled: true
+  podMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+  metrics:
+    enabled: true
+    port: 9090
+    path: "/metrics"
+
+logging:
+  level: "info"
+  format: "json"
+  destination: "stdout"
+
+# Persistence configuration
+persistence:
+  enabled: true
+  storageClass: "standard"
+  size: 10Gi
+  accessModes:
+    - ReadWriteOnce
+
+# Service account configuration
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+# RBAC configuration
+rbac:
+  create: true
+  rules: []
+  clusterRules: []
+
+# Config and secrets management
+configMap:
+  create: true
+  annotations: {}
+
+secrets:
+  create: true
+  annotations: {}
+
+# ArgoCD specific configurations
+argoCD:
+  enabled: true
+  syncWave: 0
+  healthChecks:
+    enabled: true
+    path: /health
+    initialDelaySeconds: 30
+    periodSeconds: 10
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    argocd.argoproj.io/health-check: "true"
